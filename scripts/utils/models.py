@@ -6,7 +6,7 @@ import os
 import numpy as np
 
 from .helpers import (get_settings, get_model_labels, get_v3_labels, MODEL_PATH,
-                      V3_MODEL, V3_GEO_MODEL, V3_GEO_LABELS)
+                      V3_MODEL, V3_MODEL_FILE, V3_GEO_MODEL, V3_GEO_LABELS)
 
 os.environ['TF_CPP_MIN_LOG_LEVEL'] = '3'
 os.environ['CUDA_VISIBLE_DEVICES'] = ''
@@ -178,7 +178,7 @@ class BirdNetV3(Basemodel):
     def __init__(self, sens):
         import onnxruntime
 
-        model_path = os.path.join(MODEL_PATH, f'{self.model_name}.onnx')
+        model_path = os.path.join(MODEL_PATH, V3_MODEL_FILE)
         self.interpreter = onnxruntime.InferenceSession(model_path, providers=['CPUExecutionProvider'])
         self.labels = get_model_labels(self.model_name)
         self._input_name = self.interpreter.get_inputs()[0].name

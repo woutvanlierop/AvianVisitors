@@ -7,12 +7,12 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-from utils.helpers import MODEL_PATH, V3_GEO_LABELS, V3_GEO_MODEL, V3_LABELS, V3_MODEL
+from utils.helpers import MODEL_PATH, V3_GEO_LABELS, V3_GEO_MODEL, V3_LABELS, V3_MODEL_FILE
 
 
 RELEASE = 'https://zenodo.org/records/24362980/files/'
 FILES = {
-    V3_MODEL + '.onnx': '3f284bdeae7ffb38718c391839b58b60',
+    V3_MODEL_FILE: '6b42d8905f25f856fb8ad91544138914',
     V3_LABELS: 'bb25847af8a581e1382081382f01e762',
     'BirdNET+_Geomodel_V3.0.5_Global_14K.zip': 'd30b7f51ad301889ab193a384c72f1a1',
 }
@@ -47,7 +47,7 @@ def download(name, target, expected):
 def main():
     model_dir = Path(MODEL_PATH)
     model_dir.mkdir(parents=True, exist_ok=True)
-    for name in (V3_MODEL + '.onnx', V3_LABELS):
+    for name in (V3_MODEL_FILE, V3_LABELS):
         download(name, model_dir / name, FILES[name])
     if not all((model_dir / name).is_file() for name in (V3_GEO_MODEL, V3_GEO_LABELS)):
         archive_name = 'BirdNET+_Geomodel_V3.0.5_Global_14K.zip'
@@ -64,7 +64,7 @@ def main():
                             os.replace(temporary, model_dir / name)
                         finally:
                             temporary.unlink(missing_ok=True)
-    print('BirdNET V3 models installed. Select BirdNET V3 in the settings page.')
+    print('BirdNET V3 pruned models installed. Select BirdNET V3 in the settings page.')
 
 
 if __name__ == '__main__':

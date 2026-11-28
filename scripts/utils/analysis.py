@@ -158,7 +158,7 @@ def filter_humans(predictions):
 def load_global_model():
     global MODEL
     if MODEL is None:
-        log.info('LOADING TF LITE MODEL...')
+        log.info('LOADING MODEL...')
         MODEL = get_model()
         log.info('LOADING DONE!')
 

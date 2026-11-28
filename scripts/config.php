@@ -74,7 +74,7 @@ if(isset($_GET["latitude"])){
   $timezone = $_GET["timezone"];
   $model = $_GET["model"];
   if ($model === 'BirdNET+_V3.0_Global_12K_FP16') {
-    $v3_files = array('BirdNET+_V3.0_Global_12K_FP16.onnx', 'BirdNET+_V3.0_Global_12K_Labels.csv',
+    $v3_files = array('BirdNET+_V3.0_Global_12K_FP16_pruned.onnx', 'BirdNET+_V3.0_Global_12K_Labels.csv',
                       'BirdNET+_Geomodel_V3.0.5_Global_14K_FP16.onnx', 'BirdNET+_Geomodel_V3.0.5_Global_14K_Labels.csv');
     foreach ($v3_files as $v3_file) {
       if (!is_file(__ROOT__.'/model/'.$v3_file)) {
@@ -401,7 +401,7 @@ function runProcess() {
       <dl>
       <dt>BirdNET+_V3.0_Global_12K_FP16 (2026)</dt>
       <br>
-      <dd id="ddnewline">BirdNET V3 recognizes birds and other animal and environmental sounds. Install the model files as described in the README before selecting it.</dd>
+      <dd id="ddnewline">BirdNET V3 uses the smaller pruned FP16 model to recognize birds and other animal and environmental sounds. Install the model files as described in the README before selecting it.</dd>
       <br>
       <dt>BirdNET_GLOBAL_6K_V2.4_Model_FP16 (2023)</dt>
       <br>

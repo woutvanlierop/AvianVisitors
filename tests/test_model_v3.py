@@ -1,13 +1,14 @@
 import sys
 import types
 import unittest
+import os
 from datetime import datetime
 from unittest.mock import Mock, patch
 
 import numpy as np
 
 from scripts.utils.analysis import filter_humans
-from scripts.utils.helpers import V3_MODEL, get_language, v3_week
+from scripts.utils.helpers import V3_MODEL, V3_MODEL_FILE, get_language, v3_week
 from scripts.utils.models import BirdNetV3, BirdNetV3Geo
 from tests.helpers import Settings
 
@@ -25,6 +26,8 @@ class TestBirdNetV3(unittest.TestCase):
             result = model.predict(np.ones(96000))
 
         self.assertEqual(model.sample_rate, 32000)
+        self.assertEqual(os.path.basename(runtime.InferenceSession.call_args.args[0]), V3_MODEL_FILE)
+        self.assertEqual(V3_MODEL_FILE, 'BirdNET+_V3.0_Global_12K_FP16_pruned.onnx')
         self.assertEqual(result[0][0], 'Second bird')
         self.assertAlmostEqual(result[0][1], 0.8)
         output_names, inputs = session.run.call_args.args

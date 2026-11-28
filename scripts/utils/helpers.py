@@ -17,6 +17,7 @@ MODEL_PATH = os.path.join(BASE_PATH, 'model')
 FONT_DIR = os.path.join(BASE_PATH, 'homepage/static')
 ANALYZING_NOW = os.path.expanduser('~/BirdSongs/StreamData/analyzing_now.txt')
 V3_MODEL = 'BirdNET+_V3.0_Global_12K_FP16'
+V3_MODEL_FILE = 'BirdNET+_V3.0_Global_12K_FP16_pruned.onnx'
 V3_LABELS = 'BirdNET+_V3.0_Global_12K_Labels.csv'
 V3_GEO_MODEL = 'BirdNET+_Geomodel_V3.0.5_Global_14K_FP16.onnx'
 V3_GEO_LABELS = 'BirdNET+_Geomodel_V3.0.5_Global_14K_Labels.csv'

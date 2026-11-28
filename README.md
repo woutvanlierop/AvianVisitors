@@ -56,14 +56,16 @@ Collage: `http://birdnet.local/`. Stock BirdNET-Pi UI: `http://birdnet.local/ind
 
 ### Optional: BirdNET V3
 
-On a 64-bit Pi, install the runtime and the official V3.0.1 acoustic and geographic models:
+On a 64-bit Pi, install the runtime and the official V3.0.1 pruned acoustic and geographic models:
 
 ```bash
 ~/BirdNET-Pi/birdnet/bin/python3 -m pip install 'onnxruntime>=1.20,<2' resampy
 ~/BirdNET-Pi/birdnet/bin/python3 ~/BirdNET-Pi/scripts/install_birdnet_v3.py
 ```
 
-The download requires approximately 300 MB of temporary space and stores the full FP16 model and geographic model under `model/`. Then select `BirdNET+_V3.0_Global_12K_FP16` in the BirdNET-Pi settings and update settings. V2.4 remains available. V3 is more computationally demanding; check the analysis service and tune the confidence threshold on your device. BirdWeather uploads are disabled for V3 until its API algorithm identifier is verified. Existing detections are not reanalyzed.
+The pruned acoustic model is approximately 72 MB; allow at least 300 MB of free space for downloads and extracted models. It is smaller than the full model but may give different scores. Then select `BirdNET+_V3.0_Global_12K_FP16` in the BirdNET-Pi settings and update settings. V2.4 remains available. V3 is more computationally demanding; check the analysis service and tune the confidence threshold on your device. BirdWeather uploads are disabled for V3 until its API algorithm identifier is verified. Existing detections are not reanalyzed.
+
+If V3 was already selected before updating, stop `birdnet_analysis`, run the installation commands above, then start `birdnet_analysis` again. The existing V3 setting now loads the pruned model. The previously downloaded full model remains on disk and is no longer used.
 
 The V3 model weights are licensed under Apache 2.0 and accompanied by an [acceptable use policy](https://github.com/birdnet-team/birdnet-V3.0-dev/blob/main/ACCEPTABLE_USE.md). See the [official model release](https://zenodo.org/records/24362980) for details.
 

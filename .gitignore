@@ -30,6 +30,7 @@ __pycache__/
 .vscode
 model/labels.txt
 model/BirdNET+_V3.0_Global_12K_FP16.onnx
+model/BirdNET+_V3.0_Global_12K_FP16_pruned.onnx
 model/BirdNET+_V3.0_Global_12K_Labels.csv
 model/BirdNET+_Geomodel_V3.0.5_Global_14K_FP16.onnx
 model/BirdNET+_Geomodel_V3.0.5_Global_14K_Labels.csv
