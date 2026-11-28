@@ -1,0 +1,1 @@
+/home/birdnet/BirdNET-Pi/model/labels_nm/labels_en.txt
