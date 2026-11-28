@@ -73,6 +73,19 @@ if(isset($_GET["latitude"])){
   $color_scheme = $_GET["color_scheme"];
   $timezone = $_GET["timezone"];
   $model = $_GET["model"];
+  if ($model === 'BirdNET+_V3.0_Global_12K_FP16') {
+    $v3_files = array('BirdNET+_V3.0_Global_12K_FP16.onnx', 'BirdNET+_V3.0_Global_12K_Labels.csv',
+                      'BirdNET+_Geomodel_V3.0.5_Global_14K_FP16.onnx', 'BirdNET+_Geomodel_V3.0.5_Global_14K_Labels.csv');
+    foreach ($v3_files as $v3_file) {
+      if (!is_file(__ROOT__.'/model/'.$v3_file)) {
+        die('BirdNET V3 is not installed. Run the V3 installation commands in the README first.');
+      }
+    }
+    exec(escapeshellarg($home.'/BirdNET-Pi/birdnet/bin/python3').' -c '.escapeshellarg('import onnxruntime').' 2>&1', $v3_output, $v3_status);
+    if ($v3_status !== 0) {
+      die('BirdNET V3 requires onnxruntime in the BirdNET environment. Run the V3 installation commands in the README first.');
+    }
+  }
   $sf_thresh = $_GET["sf_thresh"];
   if(isset($_GET['data_model_version'])) {
     $data_model_version = 2;
@@ -187,7 +200,7 @@ if(isset($_GET["latitude"])){
     fwrite($apprisebody, $apprise_notification_body);
   }
   if ($model != $config['MODEL'] || $language != $config['DATABASE_LANG']){
-    if(strlen($language) == 2){
+    if(strlen($language) == 2 || strlen($language) == 5){
       syslog_shell_exec("$home/BirdNET-Pi/scripts/install_language_label.sh", $user);
       syslog(LOG_INFO, "Successfully changed language to '$language' and model to '$model'");
     }
@@ -235,11 +248,12 @@ $config = get_config($force_reload=true);
 <script>
   document.addEventListener('DOMContentLoaded', function() {
   document.getElementById('modelsel').addEventListener('change', function() {
-    if(this.value == "BirdNET_GLOBAL_6K_V2.4_Model_FP16"){ 
+    if(this.value != "BirdNET_6K_GLOBAL_MODEL"){
       document.getElementById("soft").style.display="unset";
     } else {
       document.getElementById("soft").style.display="none";
     }
+    document.getElementById("v24-range").style.display = this.value == "BirdNET_GLOBAL_6K_V2.4_Model_FP16" ? "unset" : "none";
   });
 }, false);
 function sendTestNotification(e) {
@@ -267,7 +281,7 @@ function sendTestNotification(e) {
       <label for="model">Select a Model: </label>
       <select id="modelsel" name="model" class="testbtn">
       <?php
-      $models = array("BirdNET_GLOBAL_6K_V2.4_Model_FP16", "BirdNET_6K_GLOBAL_MODEL");
+      $models = array("BirdNET_GLOBAL_6K_V2.4_Model_FP16", "BirdNET_6K_GLOBAL_MODEL", "BirdNET+_V3.0_Global_12K_FP16");
       foreach($models as $modelName){
           $isSelected = "";
           if($config['MODEL'] == $modelName){
@@ -280,11 +294,13 @@ function sendTestNotification(e) {
       </select>
       <br>
       <span <?php if($config['MODEL'] == "BirdNET_6K_GLOBAL_MODEL") { ?>style="display: none"<?php } ?> id="soft">
+      <span id="v24-range" <?php if($config['MODEL'] != "BirdNET_GLOBAL_6K_V2.4_Model_FP16") { ?>style="display: none"<?php } ?>>
       <input type="checkbox" name="data_model_version" <?php if($config['DATA_MODEL_VERSION'] == 2) { echo "checked"; };?> >
       <label for="data_model_version">Species range model V2.4 - V2</label>  [ <a target="_blank" href="https://github.com/kahst/BirdNET-Analyzer/discussions/234">Info here</a> ]<br>
+      </span>
       <label for="sf_thresh">Species Occurrence Frequency Threshold [0.0005, 0.99]: </label>
       <input name="sf_thresh" type="number" style="width:5em;" max="0.99" min="0.0005" step="any" value="<?php print($config['SF_THRESH']);?>"/> <span onclick="document.getElementById('sfhelp').style.display='unset'" style="text-decoration:underline;cursor:pointer">[more info]</span><br>
-      <p id="sfhelp" style='display:none'>This value is used by the model to constrain the list of possible species that it will try to detect, given the minimum occurrence frequency. A 0.03 threshold means that for a species to be included in this list, it needs to, on average, be seen on at least 3% of historically submitted eBird checklists for your given lat/lon/current week of year. So, the lower the threshold, the rarer the species it will include.<br><img style='max-width:100%;padding-top:5px;padding-bottom:5px' alt="BirdNET-Pi new model detection flowchart" title="BirdNET-Pi new model detection flowchart" src="images/BirdNET-Pi_nm_flowchart.alpha.png">
+      <p id="sfhelp" style='display:none'>This threshold filters species by the range model's estimated occurrence for your location and time of year. A lower threshold includes rarer species. BirdNET V3 keeps sound classes that its range model does not cover.<br><img style='max-width:100%;padding-top:5px;padding-bottom:5px' alt="BirdNET-Pi new model detection flowchart" title="BirdNET-Pi new model detection flowchart" src="images/BirdNET-Pi_nm_flowchart.alpha.png">
         <br>If you'd like to tinker with this threshold value and see which species make it onto the list, <?php if($config['MODEL'] == "BirdNET_6K_GLOBAL_MODEL"){ ?>please click "Update Settings" at the very bottom of this page to install the appropriate label file, then come back here and you'll be able to use the Species List Tester.<?php } else { ?>you can use this tool: <button type="button" class="testbtn" id="openModal">Species List Tester</button><?php } ?></p>
       </span>
 
@@ -383,9 +399,13 @@ function runProcess() {
 </script>
 
       <dl>
+      <dt>BirdNET+_V3.0_Global_12K_FP16 (2026)</dt>
+      <br>
+      <dd id="ddnewline">BirdNET V3 recognizes birds and other animal and environmental sounds. Install the model files as described in the README before selecting it.</dd>
+      <br>
       <dt>BirdNET_GLOBAL_6K_V2.4_Model_FP16 (2023)</dt>
       <br>
-      <dd id="ddnewline">This is the BirdNET-Analyzer model, the most advanced BirdNET model to date. Currently it  supports over 6,000 species worldwide, giving quite good species coverage for people in most of the world.</dd>
+      <dd id="ddnewline">This BirdNET-Analyzer model supports over 6,000 species worldwide.</dd>
       <br>
       <dt>BirdNET_6K_GLOBAL_MODEL (2020)</dt>
       <br>

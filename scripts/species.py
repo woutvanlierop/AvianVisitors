@@ -2,8 +2,8 @@ import argparse
 import datetime
 import os
 
-from utils.helpers import get_settings, MODEL_PATH
-from utils.models import MDataModel1, MDataModel2
+from utils.helpers import get_settings, MODEL_PATH, V3_MODEL, v3_week
+from utils.models import MDataModel1, MDataModel2, BirdNetV3Geo
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(
@@ -16,14 +16,18 @@ if __name__ == '__main__':
     conf = get_settings()
     lat = conf.getfloat('LATITUDE')
     lon = conf.getfloat('LONGITUDE')
-    week = datetime.datetime.today().isocalendar()[1]
+    today = datetime.datetime.today()
+    week = v3_week(today) if conf['MODEL'] == V3_MODEL else today.isocalendar()[1]
 
     print(f'Getting species list for {lat}/{lon}, Week {week}...', flush=True)
     labels_path = os.path.join(MODEL_PATH, 'labels.txt')
-    with open(labels_path, 'r') as lfile:
+    with open(labels_path, 'r', encoding='utf-8') as lfile:
         labels = [line.strip() for line in lfile]
 
-    model = MDataModel1(args.threshold) if conf.getint('DATA_MODEL_VERSION') == 1 else MDataModel2(args.threshold)
+    if conf['MODEL'] == V3_MODEL:
+        model = BirdNetV3Geo(args.threshold)
+    else:
+        model = MDataModel1(args.threshold) if conf.getint('DATA_MODEL_VERSION') == 1 else MDataModel2(args.threshold)
     model.set_meta_data(lat, lon, week)
     species_list = model.get_species_list_details(labels)
 

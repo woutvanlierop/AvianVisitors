@@ -5,7 +5,8 @@ import os
 
 import numpy as np
 
-from .helpers import get_settings, get_model_labels, MODEL_PATH
+from .helpers import (get_settings, get_model_labels, get_v3_labels, MODEL_PATH,
+                      V3_MODEL, V3_GEO_MODEL, V3_GEO_LABELS)
 
 os.environ['TF_CPP_MIN_LOG_LEVEL'] = '3'
 os.environ['CUDA_VISIBLE_DEVICES'] = ''
@@ -28,6 +29,8 @@ def get_model(model=None):
         return BirdNetV1(conf.getfloat('SENSITIVITY'))
     elif model == 'BirdNET_GLOBAL_6K_V2.4_Model_FP16':
         return BirdNetV2_4(conf.getfloat('SENSITIVITY'))
+    elif model == V3_MODEL:
+        return BirdNetV3(conf.getfloat('SENSITIVITY'))
     elif model == 'Perch_v2':
         return Perch()
     elif model == 'BirdNET-Go_classifier_20250916':
@@ -165,6 +168,84 @@ class BirdNetV2_4(BirdNet):
 
     def get_species_list(self):
         return self._mdata_model.get_species_list(self.labels)
+
+
+class BirdNetV3(Basemodel):
+    model_name = V3_MODEL
+    chunk_duration = 3
+    sample_rate = 32000
+
+    def __init__(self, sens):
+        import onnxruntime
+
+        model_path = os.path.join(MODEL_PATH, f'{self.model_name}.onnx')
+        self.interpreter = onnxruntime.InferenceSession(model_path, providers=['CPUExecutionProvider'])
+        self.labels = get_model_labels(self.model_name)
+        self._input_name = self.interpreter.get_inputs()[0].name
+        self._sensitivity = max(0.5, min(2.0 - sens, 1.5))
+        self._geo_model = None
+        self._geo_params = None
+        self._species_list = None
+
+    def predict(self, chunk):
+        audio = np.asarray(chunk, dtype=np.float32)[np.newaxis, :]
+        if not np.any(audio):
+            return self.label(np.zeros(len(self.labels)))
+        scores = self.interpreter.run(['predictions'], {self._input_name: audio})[0][0]
+        if len(scores) != len(self.labels):
+            raise ValueError('BirdNET V3 output and label counts do not match')
+        scores = np.nan_to_num(scores, nan=0.0, posinf=0.0, neginf=0.0)
+        if self._sensitivity != 1.0:
+            scores = np.clip(scores, 1e-7, 1 - 1e-7)
+            scores = 1 / (1 + np.exp(-self._sensitivity * np.log(scores / (1 - scores))))
+        return self.label(scores)
+
+    def set_meta_data(self, lat, lon, week):
+        params = (lat, lon, week)
+        if params != self._geo_params:
+            self._geo_params = params
+            self._species_list = None
+
+    def get_species_list(self):
+        if self._geo_params is None or self._geo_params[:2] == (-1, -1):
+            return []
+        if self._species_list is None:
+            if self._geo_model is None:
+                self._geo_model = BirdNetV3Geo(get_settings().getfloat('SF_THRESH'))
+            self._geo_model.set_meta_data(*self._geo_params)
+            self._species_list = [label for _, label in self._geo_model.get_species_list_details(self.labels)]
+        return self._species_list
+
+
+class BirdNetV3Geo:
+    def __init__(self, threshold):
+        import csv
+        import onnxruntime
+
+        self._threshold = threshold
+        self._session = onnxruntime.InferenceSession(os.path.join(MODEL_PATH, V3_GEO_MODEL),
+                                                     providers=['CPUExecutionProvider'])
+        with open(os.path.join(MODEL_PATH, V3_GEO_LABELS), newline='', encoding='utf-8-sig') as source:
+            self._ids = [row['birdnet_id'] for row in csv.DictReader(source)]
+        self._labels = get_v3_labels()
+        self._params = None
+
+    def set_meta_data(self, lat, lon, week):
+        self._params = (lat, lon, week)
+
+    def get_species_list_details(self, labels):
+        lat, lon, week = self._params
+        weeks = [week] if 1 <= week <= 48 else range(1, 49)
+        inputs = np.array([[lat, lon, item] for item in weeks], dtype=np.float32)
+        scores = self._session.run(None, {self._session.get_inputs()[0].name: inputs})[0].max(axis=0)
+        if len(scores) != len(self._ids) or not np.isfinite(scores).all():
+            raise ValueError('BirdNET V3 geographic output is invalid or does not match its labels')
+        probabilities = dict(zip(self._ids, scores))
+        if len(labels) != len(self._labels):
+            raise ValueError('BirdNET V3 acoustic labels do not match the model')
+        results = [(float(probabilities.get(row['birdnet_id'], 1.0)), label)
+                   for row, label in zip(self._labels, labels)]
+        return sorted((item for item in results if item[0] >= self._threshold), reverse=True)
 
 
 class Perch(Basemodel):

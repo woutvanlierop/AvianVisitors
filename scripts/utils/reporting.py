@@ -171,6 +171,9 @@ def bird_weather(file: ParseFileName, detections: [Detection]):
     conf = get_settings()
     if conf['BIRDWEATHER_ID'] == "":
         return
+    if conf['MODEL'] == 'BirdNET+_V3.0_Global_12K_FP16':
+        log.warning('BirdWeather uploads are disabled for BirdNET V3 until its algorithm identifier is supported')
+        return
     if detections:
         try:
             data, samplerate = soundfile.read(file.file_name)

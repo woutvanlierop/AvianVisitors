@@ -6,7 +6,7 @@ import librosa
 import numpy as np
 
 from .classes import Detection, ParseFileName
-from .helpers import get_settings, get_language
+from .helpers import get_settings, get_language, V3_MODEL, v3_week
 from .models import get_model
 from .audio_filter import adaptive_quiet_frame_denoise, filter_for_birdnet, soft_stationary_denoise
 log = logging.getLogger(__name__)
@@ -128,8 +128,10 @@ def filter_humans(predictions):
     # mask for humans
     human_mask = [False] * len(predictions)
     for i, prediction in enumerate(predictions):
+        if conf['MODEL'] == V3_MODEL:
+            human_cutoff = max(10, int(len(prediction) * priv_thresh / 100.0))
         for p in prediction[:human_cutoff]:
-            if 'Human' in p[0]:
+            if 'Human' in p[0] or p[0] == 'Homo sapiens':
                 human_mask[i] = True
                 break
 
@@ -180,8 +182,9 @@ def run_analysis(file):
         return []
 
     # Process audio data and get detections
+    week = v3_week(file.file_date) if conf['MODEL'] == V3_MODEL else file.week
     raw_detections, predicted_species_list = analyzeAudioData(audio_data, conf.getfloat('OVERLAP'), conf.getfloat('LATITUDE'),
-                                                              conf.getfloat('LONGITUDE'), file.week)
+                                                              conf.getfloat('LONGITUDE'), week)
     confident_detections = []
     for time_slot, entries in raw_detections.items():
         sci_name, confidence = entries[0]

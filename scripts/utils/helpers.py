@@ -1,3 +1,4 @@
+import csv
 import glob
 import json
 import os
@@ -5,6 +6,7 @@ import re
 import subprocess
 from collections import OrderedDict
 from configparser import ConfigParser
+from functools import lru_cache
 from itertools import chain
 
 _settings = None
@@ -14,6 +16,23 @@ DB_PATH = os.path.join(BASE_PATH, 'scripts/birds.db')
 MODEL_PATH = os.path.join(BASE_PATH, 'model')
 FONT_DIR = os.path.join(BASE_PATH, 'homepage/static')
 ANALYZING_NOW = os.path.expanduser('~/BirdSongs/StreamData/analyzing_now.txt')
+V3_MODEL = 'BirdNET+_V3.0_Global_12K_FP16'
+V3_LABELS = 'BirdNET+_V3.0_Global_12K_Labels.csv'
+V3_GEO_MODEL = 'BirdNET+_Geomodel_V3.0.5_Global_14K_FP16.onnx'
+V3_GEO_LABELS = 'BirdNET+_Geomodel_V3.0.5_Global_14K_Labels.csv'
+
+
+@lru_cache(maxsize=1)
+def get_v3_labels():
+    with open(os.path.join(MODEL_PATH, V3_LABELS), newline='', encoding='utf-8-sig') as source:
+        rows = list(csv.DictReader(source))
+    if not rows or any(int(row['ix']) != index for index, row in enumerate(rows)):
+        raise ValueError('BirdNET V3 labels are missing or out of order')
+    return rows
+
+
+def v3_week(date):
+    return (date.month - 1) * 4 + min((date.day - 1) // 7, 3) + 1
 
 
 def get_font():
@@ -84,8 +103,13 @@ def get_language(language=None):
     if language is None:
         language = get_settings()['DATABASE_LANG']
     file_name = os.path.join(MODEL_PATH, f'l18n/labels_{language}.json')
-    with open(file_name) as f:
+    with open(file_name, encoding='utf-8') as f:
         ret = json.loads(f.read())
+    if get_settings()['MODEL'] == V3_MODEL:
+        language_key = 'common_name_' + language.replace('_', '-')
+        for row in get_v3_labels():
+            name = row['scientific_name']
+            ret[name] = row.get(language_key) or ret.get(name) or row.get('common_name') or name
     return ret
 
 
@@ -98,6 +122,8 @@ def save_language(labels, language):
 def get_model_labels(model=None):
     if model is None:
         model = get_settings()['MODEL']
+    if model == V3_MODEL:
+        return [row['scientific_name'] for row in get_v3_labels()]
     file_name = os.path.join(MODEL_PATH, f'{model}_Labels.txt')
     with open(file_name) as f:
         labels = [line.strip() for line in f.readlines()]
@@ -108,9 +134,9 @@ def get_model_labels(model=None):
 
 def set_label_file():
     lang = get_language()
-    labels = [f'{label}_{lang[label]}\n' for label in get_model_labels()]
+    labels = [f'{label}_{lang.get(label, label)}\n' for label in get_model_labels()]
     file_name = os.path.join(MODEL_PATH, 'labels.txt')
     if os.path.islink(file_name):
         os.remove(file_name)
-    with open(file_name, 'w') as f:
+    with open(file_name, 'w', encoding='utf-8') as f:
         f.writelines(labels)
