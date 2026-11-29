@@ -123,6 +123,11 @@ if ! grep -E '^RARE_SPECIES_THRESHOLD=' /etc/birdnet/birdnet.conf &>/dev/null;th
   echo "RARE_SPECIES_THRESHOLD=\"30\"" >> /etc/birdnet/birdnet.conf
 fi
 
+if ! grep -E '^EXTRACTION_NOISE_FILTER=' /etc/birdnet/birdnet.conf &>/dev/null;then
+  echo '## EXTRACTION_NOISE_FILTER removes rumble and steady electrical tones from the audio extractions (1) or keeps them as recorded (0)' >> /etc/birdnet/birdnet.conf
+  echo "EXTRACTION_NOISE_FILTER=1" >> /etc/birdnet/birdnet.conf
+fi
+
 if ! grep -E '^IMAGE_PROVIDER=' /etc/birdnet/birdnet.conf &>/dev/null;then
   if grep -E '^FLICKR_API_KEY=\S+' /etc/birdnet/birdnet.conf &>/dev/null;then
     PROVIDER=FLICKR

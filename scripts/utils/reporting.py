@@ -7,16 +7,38 @@ import subprocess
 import tempfile
 import io
 import soundfile
+from contextlib import contextmanager
 from time import sleep
 
 import requests
 from PIL import Image, ImageDraw, ImageFont
 
+from .audio_filter import clean_recording
 from .helpers import get_settings, get_font, DB_PATH
 from .classes import Detection, ParseFileName
 from .notifications import sendAppriseNotifications
 
 log = logging.getLogger(__name__)
+
+
+@contextmanager
+def clip_source(in_file):
+    """Yield the file detection clips are cut from: a noise-cleaned copy of in_file, or in_file itself
+    when EXTRACTION_NOISE_FILTER is 0 or the cleaning fails."""
+    if get_settings().get('EXTRACTION_NOISE_FILTER', '1') == '0':
+        yield in_file
+        return
+
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        source = in_file
+        try:
+            audio, rate = soundfile.read(in_file, dtype='float32')
+            cleaned = os.path.join(tmp_dir, 'cleaned.wav')
+            soundfile.write(cleaned, clean_recording(audio, rate), rate, subtype='PCM_16')
+            source = cleaned
+        except Exception as e:
+            log.warning('Noise filter failed for %s, extracting unfiltered audio: %s', in_file, e)
+        yield source
 
 
 def extract(in_file, out_file, start, stop):
@@ -73,7 +95,8 @@ def spectrogram(in_file, title, comment, raw=0):
     os.remove(tmp_file)
 
 
-def extract_detection(file: ParseFileName, detection: Detection):
+def extract_detection(file: ParseFileName, detection: Detection, source):
+    """Save the clip and spectrogram of a detection, cut from source (see clip_source)."""
     conf = get_settings()
     new_file_name = f'{detection.common_name_safe}-{detection.confidence_pct}-{detection.date}-birdnet-{file.RTSP_id}{detection.time}.{conf["AUDIOFMT"]}'
     new_dir = os.path.join(conf['EXTRACTED'], 'By_Date', f'{detection.date}', f'{detection.common_name_safe}')
@@ -82,7 +105,7 @@ def extract_detection(file: ParseFileName, detection: Detection):
         log.warning('Extraction exists. Moving on: %s', new_file)
     else:
         os.makedirs(new_dir, exist_ok=True)
-        extract_safe(file.file_name, new_file, detection.start, detection.stop)
+        extract_safe(source, new_file, detection.start, detection.stop)
         spectrogram(new_file, detection.common_name, new_file.replace(os.path.expanduser('~/'), ''), conf['RAW_SPECTROGRAM'])
     return new_file
 

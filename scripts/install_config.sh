@@ -250,6 +250,13 @@ EXTRACTION_LENGTH=
 
 AUDIOFMT=mp3
 
+## EXTRACTION_NOISE_FILTER cleans the audio extractions and their spectrograms:
+## it removes rumble below 180 Hz and steady electrical tones (mains buzz, USB
+## whine). The audio BirdNET analyzes is never filtered. Set to 0 to keep the
+## extractions exactly as recorded.
+
+EXTRACTION_NOISE_FILTER=1
+
 ## DATABASE_LANG is the language used for the bird species database
 DATABASE_LANG=nl
 

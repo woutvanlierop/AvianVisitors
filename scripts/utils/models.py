@@ -243,7 +243,9 @@ class BirdNetV3Geo:
         probabilities = dict(zip(self._ids, scores))
         if len(labels) != len(self._labels):
             raise ValueError('BirdNET V3 acoustic labels do not match the model')
-        results = [(float(probabilities.get(row['birdnet_id'], 1.0)), label)
+        # Classes the geographic model has no data for are remote endemics, marine mammals and the
+        # like. They count as absent; a species that is really around can still be whitelisted.
+        results = [(float(probabilities.get(row['birdnet_id'], 0.0)), label)
                    for row, label in zip(self._labels, labels)]
         return sorted((item for item in results if item[0] >= self._threshold), reverse=True)
 

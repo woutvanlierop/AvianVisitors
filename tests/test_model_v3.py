@@ -76,7 +76,7 @@ class TestBirdNetV3(unittest.TestCase):
         self.assertEqual(names['Pica pica'], 'Ekster')
         self.assertEqual(names['New bird'], 'New Bird')
 
-    def test_geo_joins_by_id_and_preserves_uncovered_classes(self):
+    def test_geo_joins_by_id_and_excludes_uncovered_classes(self):
         geo = BirdNetV3Geo.__new__(BirdNetV3Geo)
         geo._threshold = 0.1
         geo._ids = ['second', 'first']
@@ -87,8 +87,8 @@ class TestBirdNetV3(unittest.TestCase):
         geo._session.get_inputs.return_value = [types.SimpleNamespace(name='location')]
         geo._session.run.return_value = [np.array([[0.01, 0.9]], dtype=np.float32)]
         geo.set_meta_data(50.0, 5.0, 20)
-        result = geo.get_species_list_details(['First', 'Second', 'Sound'])
-        self.assertEqual([label for _, label in result], ['Sound', 'First'])
+        result = geo.get_species_list_details(['First', 'Second', 'Uncovered'])
+        self.assertEqual([label for _, label in result], ['First'])
         np.testing.assert_array_equal(geo._session.run.call_args.args[1]['location'], [[50, 5, 20]])
 
     def test_v3_human_label_is_filtered(self):

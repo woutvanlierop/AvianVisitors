@@ -15,8 +15,8 @@ from utils.analysis import load_global_model, run_analysis
 from utils.helpers import get_settings, get_wav_files, ANALYZING_NOW
 from utils.classes import ParseFileName
 from utils.db import migrate_detection_names
-from utils.reporting import extract_detection, summary, write_to_file, write_to_db, apprise, bird_weather, heartbeat, \
-    update_json_file
+from utils.reporting import clip_source, extract_detection, summary, write_to_file, write_to_db, apprise, bird_weather, \
+    heartbeat, update_json_file
 
 shutdown = False
 
@@ -112,11 +112,13 @@ def handle_reporting_queue(queue):
         file, detections = msg
         try:
             update_json_file(file, detections)
-            for detection in detections:
-                detection.file_name_extr = extract_detection(file, detection)
-                log.info('%s;%s', summary(file, detection), os.path.basename(detection.file_name_extr))
-                write_to_file(file, detection)
-                write_to_db(file, detection)
+            if detections:
+                with clip_source(file.file_name) as source:
+                    for detection in detections:
+                        detection.file_name_extr = extract_detection(file, detection, source)
+                        log.info('%s;%s', summary(file, detection), os.path.basename(detection.file_name_extr))
+                        write_to_file(file, detection)
+                        write_to_db(file, detection)
             apprise(file, detections)
             bird_weather(file, detections)
             heartbeat()

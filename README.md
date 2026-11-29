@@ -69,7 +69,21 @@ If V3 was already selected before updating, stop `birdnet_analysis`, run the ins
 
 V3 non-animal sound classes are excluded from detections. When analysis starts, existing non-animal detections are moved to the `excluded_non_animal_detections` table in the database; their recording files are not deleted. Jackdaw detections using `Coloeus monedula` are grouped with existing `Corvus monedula` detections using the latter name for compatibility.
 
+About 800 V3 classes are unknown to the geographic model (remote island endemics, marine mammals, tropical insects and frogs). They are treated as absent at your location instead of always allowed; add a species to the whitelist if you do want it detected.
+
 The V3 model weights are licensed under Apache 2.0 and accompanied by an [acceptable use policy](https://github.com/birdnet-team/birdnet-V3.0-dev/blob/main/ACCEPTABLE_USE.md). See the [official model release](https://zenodo.org/records/24362980) for details.
+
+### Electrical noise
+
+The clips and spectrograms saved with each detection are cleaned: rumble below 180 Hz and steady electrical tones (mains buzz, USB whine) are removed. Switch this off with *Noise Filter for Extractions* in the advanced settings (`EXTRACTION_NOISE_FILTER=0`). The audio BirdNET analyzes is never filtered, because filtering it lowered detection quality in tests, and the live spectrogram keeps showing the raw microphone signal.
+
+To measure how much interference the microphone picks up, for example before and after a hardware change:
+
+```bash
+~/BirdNET-Pi/birdnet/bin/python3 ~/BirdNET-Pi/scripts/noise_report.py ~/BirdSongs/StreamData/*.wav
+```
+
+See [NOISE_SOLUTIONS.md](NOISE_SOLUTIONS.md) for how to read the report and what to do about the source.
 
 ---
 

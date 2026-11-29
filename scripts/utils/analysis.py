@@ -8,7 +8,7 @@ import numpy as np
 from .classes import Detection, ParseFileName
 from .helpers import get_settings, get_language, get_v3_non_animal_names, canonical_species_name, V3_MODEL, v3_week
 from .models import get_model
-from .audio_filter import adaptive_quiet_frame_denoise, filter_for_birdnet, soft_stationary_denoise
+
 log = logging.getLogger(__name__)
 
 MODEL = None
@@ -48,33 +48,8 @@ def readAudioData(path, overlap, sample_rate, chunk_duration):
     log.info('READING AUDIO DATA...')
 
     # Open file with librosa (uses ffmpeg or libav)
+    # The signal is analysed unfiltered on purpose, see utils/audio_filter.py.
     sig, rate = librosa.load(path, sr=sample_rate, mono=True, res_type='kaiser_fast')
-
-    sig = filter_for_birdnet(
-    sig,
-    rate,
-    highpass_hz=180.0,
-    notch_frequencies=(np.arange(50,2000,50)),
-    )
-
-#     sig = soft_stationary_denoise(
-#     sig,
-#     rate,
-#     floor_percentile = 30,
-#     strength=0.5,
-#     minimum_gain=0.5,
-# )
-    # sig = adaptive_quiet_frame_denoise(
-    #         sig,
-    #         rate,
-    #         n_fft=2048,
-    #         hop_length=512,
-    #         quiet_fraction=0.20,
-    #         strength=0.30,
-    #         minimum_gain=0.60,
-    #         noise_percentile=40.0,
-    #         temporal_smoothing=0.85,
-    #     )
 
     # Split audio into chunks
     chunks = splitSignal(sig, rate, overlap, seconds=chunk_duration)

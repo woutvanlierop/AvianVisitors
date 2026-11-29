@@ -1,5 +1,15 @@
+"""Noise clean-up for the audio clips that are saved with each detection.
+
+This is deliberately not applied to the audio BirdNET analyses. Measured on
+real station recordings, pre-filtering never improved detection: a comb of
+fixed notches cost up to 13 dB between 1 and 2 kHz and raised false positives,
+and a high-pass alone halved the recall of the V2.4 model, which normalises
+every chunk to its own peak.
+"""
+import librosa
 import numpy as np
-from scipy.signal import butter, iirnotch, sosfiltfilt, filtfilt
+from scipy.ndimage import median_filter, percentile_filter
+from scipy.signal import butter, sosfiltfilt
 
 
 def highpass(
@@ -25,227 +35,109 @@ def highpass(
     return sosfiltfilt(sos, audio).astype(np.float32)
 
 
-def notch(
-    audio: np.ndarray,
+def steady_tone_profile(
+    magnitude: np.ndarray,
     sample_rate: int,
-    frequency_hz: float,
-    quality: float = 40.0,
-) -> np.ndarray:
-    """Apply a narrow zero-phase notch filter."""
-    nyquist = sample_rate / 2.0
-    if not 0.0 < frequency_hz < nyquist:
-        return audio
+    neighbourhood_hz: float = 120.0,
+) -> tuple[np.ndarray, np.ndarray]:
+    """
+    Compare the typical level of every frequency bin with the noise around it.
 
-    b, a = iirnotch(
-        frequency_hz / nyquist,
-        quality,
-    )
-    return filtfilt(b, a, audio).astype(np.float32)
+    magnitude is an STFT magnitude of shape (bins, frames). Returns, per bin,
+    how many dB its median level over time stands above the surrounding noise,
+    and that noise level in dB. A large excess marks a narrow tone that is
+    present for at least half of the recording, which electrical interference
+    is and birdsong is not.
+    """
+    n_fft = 2 * (magnitude.shape[0] - 1)
+    level_db = 20.0 * np.log10(np.maximum(np.median(magnitude, axis=1), 1e-10))
+
+    # A low percentile rather than the median, so that several tones inside
+    # one neighbourhood do not lift the noise estimate.
+    size = max(5, int(round(neighbourhood_hz * n_fft / sample_rate)) | 1)
+    floor_db = percentile_filter(level_db, 30, size=size, mode="nearest")
+
+    return level_db - floor_db, floor_db
 
 
-def filter_for_birdnet(
+def tone_fft_size(sample_rate: int, resolution_hz: float = 6.0) -> int:
+    """FFT size that resolves individual interference tones."""
+    return 2 ** int(round(np.log2(sample_rate / resolution_hz)))
+
+
+def remove_steady_tones(
     audio: np.ndarray,
     sample_rate: int,
     *,
-    highpass_hz: float = 180.0,
-    notch_frequencies: tuple[float, ...] = (),
-) -> np.ndarray:
-    """Conservative preprocessing intended for BirdNET inference."""
-    filtered = highpass(audio, sample_rate, highpass_hz)
-
-    for frequency in notch_frequencies:
-        filtered = notch(filtered, sample_rate, frequency)
-
-    # Prevent rare numerical overshoots outside librosa's normal range.
-    peak = float(np.max(np.abs(filtered)))
-    if peak > 1.0:
-        filtered /= peak
-
-    return filtered.astype(np.float32)
-
-import librosa
-import numpy as np
-
-
-def soft_stationary_denoise(
-    audio: np.ndarray,
-    sample_rate: int,
-    *,
-    n_fft: int = 2048,
-    hop_length: int = 512,
-    floor_percentile: float = 20.0,
-    strength: float = 0.65,
-    minimum_gain: float = 0.30,
+    threshold_db: float = 4.5,
+    max_attenuation_db: float = 30.0,
+    track_seconds: float = 2.0,
 ) -> np.ndarray:
     """
-    Attenuate stationary spectral energy without fully removing it.
+    Remove steady narrow-band interference: mains-harmonic buzz, USB whine.
 
-    strength=0 does nothing.
-    strength=1 applies the full estimated reduction.
-    minimum_gain prevents any bin from being completely erased.
-    """
-    spectrum = librosa.stft(
-        audio,
-        n_fft=n_fft,
-        hop_length=hop_length,
-        window="hann",
-    )
-
-    magnitude = np.abs(spectrum)
-    phase = np.exp(1j * np.angle(spectrum))
-
-    noise_floor = np.percentile(
-        magnitude,
-        floor_percentile,
-        axis=1,
-        keepdims=True,
-    )
-
-    target = np.maximum(
-        magnitude - strength * noise_floor,
-        minimum_gain * magnitude,
-    )
-
-    cleaned = librosa.istft(
-        target * phase,
-        hop_length=hop_length,
-        length=len(audio),
-    )
-
-    return cleaned.astype(np.float32)
-
-import numpy as np
-import librosa
-
-
-def adaptive_quiet_frame_denoise(
-    audio: np.ndarray,
-    sample_rate: int,
-    *,
-    n_fft: int = 2048,
-    hop_length: int = 512,
-    quiet_fraction: float = 0.20,
-    strength: float = 0.35,
-    minimum_gain: float = 0.55,
-    noise_percentile: float = 50.0,
-    temporal_smoothing: float = 0.80,
-) -> np.ndarray:
-    """
-    Reduce stationary noise using the quietest frames in the current recording.
-
-    Parameters
-    ----------
-    audio:
-        Mono floating-point audio, normally in the range [-1, 1].
-
-    sample_rate:
-        Audio sample rate.
-
-    quiet_fraction:
-        Fraction of STFT frames used to estimate noise.
-        0.20 means the quietest 20% of frames.
-
-    strength:
-        Amount of estimated noise power removed.
-        0.0 does nothing; 1.0 applies full subtraction.
-
-    minimum_gain:
-        Lowest allowed amplitude gain.
-        0.55 limits attenuation to about -5.2 dB.
-
-    noise_percentile:
-        Percentile used across selected quiet frames.
-        50 means median. Lower values are more conservative.
-
-    temporal_smoothing:
-        Smooths the gain between adjacent frames.
-        Higher values produce fewer musical-noise artifacts.
+    The tones are located in each recording, so they are still found when
+    they drift, and their strength is tracked over track_seconds because it
+    changes in steps. Only the tone itself is subtracted: a call that is
+    louder than the tone it crosses passes unchanged, which avoids the
+    ringing a fixed notch leaves around short calls.
     """
     if audio.ndim != 1:
         raise ValueError("Expected mono audio")
 
-    if len(audio) < n_fft:
+    n_fft = tone_fft_size(sample_rate)
+    hop_length = n_fft // 4
+
+    # Too short to tell a steady tone from a sustained note.
+    if len(audio) < 16 * n_fft:
         return audio.astype(np.float32, copy=True)
 
-    if not 0.0 < quiet_fraction <= 1.0:
-        raise ValueError("quiet_fraction must be between 0 and 1")
+    spectrum = librosa.stft(audio, n_fft=n_fft, hop_length=hop_length, window="hann")
+    magnitude = np.abs(spectrum)
 
-    if not 0.0 <= strength <= 1.0:
-        raise ValueError("strength must be between 0 and 1")
+    excess_db, floor_db = steady_tone_profile(magnitude, sample_rate)
+    tones = excess_db > threshold_db
+    if not tones.any():
+        return audio.astype(np.float32, copy=True)
 
-    if not 0.0 < minimum_gain <= 1.0:
-        raise ValueError("minimum_gain must be between 0 and 1")
+    frames = max(3, int(round(track_seconds * sample_rate / hop_length)) | 1)
+    tone_level = median_filter(magnitude[tones], size=(1, frames), mode="nearest")
+    noise_level = 10.0 ** (floor_db[tones, np.newaxis] / 20.0)
+    surplus = np.maximum(tone_level - noise_level, 0.0)
 
-    spectrum = librosa.stft(
-        audio,
-        n_fft=n_fft,
-        hop_length=hop_length,
-        window="hann",
-        center=True,
-    )
-
-    power = np.abs(spectrum) ** 2
-
-    # Total spectral power of each time frame.
-    frame_power = np.mean(power, axis=0)
-
-    number_of_frames = power.shape[1]
-    quiet_count = max(3, int(np.ceil(number_of_frames * quiet_fraction)))
-    quiet_count = min(quiet_count, number_of_frames)
-
-    # Indices of the quietest frames, independent of their time positions.
-    quiet_indices = np.argpartition(
-        frame_power,
-        quiet_count - 1,
-    )[:quiet_count]
-
-    quiet_power = power[:, quiet_indices]
-
-    # One adaptive noise estimate per frequency bin.
-    noise_power = np.percentile(
-        quiet_power,
-        noise_percentile,
-        axis=1,
-        keepdims=True,
-    )
-
-    epsilon = np.finfo(np.float32).eps
-
-    # Wiener-like soft attenuation:
-    # strong signals receive little attenuation;
-    # bins close to the noise profile receive more attenuation.
-    raw_gain_power = 1.0 - (
-        strength * noise_power / np.maximum(power, epsilon)
-    )
-
-    minimum_power_gain = minimum_gain**2
-    gain_power = np.clip(
-        raw_gain_power,
-        minimum_power_gain,
-        1.0,
-    )
-
-    gain = np.sqrt(gain_power)
-
-    # Smooth gain over time to reduce metallic or "musical noise" artifacts.
-    if gain.shape[1] > 1 and temporal_smoothing > 0.0:
-        smoothed_gain = gain.copy()
-
-        for frame_index in range(1, gain.shape[1]):
-            smoothed_gain[:, frame_index] = (
-                temporal_smoothing * smoothed_gain[:, frame_index - 1]
-                + (1.0 - temporal_smoothing) * gain[:, frame_index]
-            )
-
-        gain = smoothed_gain
-
-    cleaned_spectrum = spectrum * gain
+    gain = 1.0 - surplus / np.maximum(magnitude[tones], 1e-10)
+    spectrum[tones] *= np.maximum(gain, 10.0 ** (-max_attenuation_db / 20.0))
 
     cleaned = librosa.istft(
-        cleaned_spectrum,
+        spectrum,
         hop_length=hop_length,
         window="hann",
         length=len(audio),
     )
-
     return cleaned.astype(np.float32)
+
+
+def clean_recording(
+    audio: np.ndarray,
+    sample_rate: int,
+    highpass_hz: float = 180.0,
+) -> np.ndarray:
+    """
+    Clean a recording for listening and for its spectrogram.
+
+    Removes steady electrical tones and the rumble below highpass_hz. Accepts
+    mono audio or (frames, channels) audio as returned by soundfile.
+    """
+    if audio.ndim == 1:
+        # Tones first: the high-pass slope would distort the noise estimate.
+        return highpass(remove_steady_tones(audio, sample_rate), sample_rate, highpass_hz)
+
+    channels = [clean_recording(audio[:, 0], sample_rate, highpass_hz)]
+    for index in range(1, audio.shape[1]):
+        # A mono microphone recorded as stereo carries the same signal twice.
+        if np.array_equal(audio[:, index], audio[:, 0]):
+            channels.append(channels[0])
+        else:
+            channels.append(clean_recording(audio[:, index], sample_rate, highpass_hz))
+
+    return np.stack(channels, axis=1)
