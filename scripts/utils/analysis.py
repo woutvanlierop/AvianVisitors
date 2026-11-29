@@ -6,7 +6,7 @@ import librosa
 import numpy as np
 
 from .classes import Detection, ParseFileName
-from .helpers import get_settings, get_language, V3_MODEL, v3_week
+from .helpers import get_settings, get_language, get_v3_non_animal_names, canonical_species_name, V3_MODEL, v3_week
 from .models import get_model
 from .audio_filter import adaptive_quiet_frame_denoise, filter_for_birdnet, soft_stationary_denoise
 log = logging.getLogger(__name__)
@@ -18,7 +18,7 @@ def loadCustomSpeciesList(path):
     species_list = []
     if os.path.isfile(path):
         with open(path, 'r') as csfile:
-            species_list = [line.strip().split('_')[0] for line in csfile.readlines()]
+            species_list = [canonical_species_name(line.strip().split('_')[0]) for line in csfile.readlines()]
 
     return species_list
 
@@ -92,7 +92,7 @@ def analyzeAudioData(chunks, overlap, lat, lon, week):
     log.info('ANALYZING AUDIO...')
 
     model.set_meta_data(lat, lon, week)
-    predicted_species_list = model.get_species_list()
+    predicted_species_list = [canonical_species_name(name) for name in model.get_species_list()]
 
     # Parse every chunk
     for chunk in chunks:
@@ -143,13 +143,16 @@ def filter_humans(predictions):
         if i != len(human_mask) - 1 and human_mask[i + 1]:
             human_neighbour_mask[i] = True
 
+    non_animal = set()
+    if conf['MODEL'] == V3_MODEL:
+        non_animal = get_v3_non_animal_names()
     clean_detections = []
     for prediction, human, has_human_neighbour in zip(predictions, human_mask, human_neighbour_mask):
         if human or has_human_neighbour:
             log.debug('Overwriting prediction %s', prediction[0])
             prediction = [('Human_Human', 0.0)]
         else:
-            prediction = prediction[:10]
+            prediction = [entry for entry in prediction if entry[0] not in non_animal][:10]
         clean_detections.append(prediction)
 
     return clean_detections
@@ -187,10 +190,13 @@ def run_analysis(file):
                                                               conf.getfloat('LONGITUDE'), week)
     confident_detections = []
     for time_slot, entries in raw_detections.items():
+        if not entries:
+            continue
         sci_name, confidence = entries[0]
         log.info('%s-(%s_%s, %s)', time_slot, sci_name, names.get(sci_name, sci_name), confidence)
         for sci_name, confidence in entries:
             if confidence >= conf.getfloat('CONFIDENCE'):
+                sci_name = canonical_species_name(sci_name)
                 com_name = names.get(sci_name, sci_name)
                 if sci_name not in include_list and len(include_list) != 0:
                     log.warning("Excluded as INCLUDE_LIST is active but this species is not in it: %s %s", sci_name, com_name)

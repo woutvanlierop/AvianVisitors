@@ -23,6 +23,10 @@ V3_GEO_MODEL = 'BirdNET+_Geomodel_V3.0.5_Global_14K_FP16.onnx'
 V3_GEO_LABELS = 'BirdNET+_Geomodel_V3.0.5_Global_14K_Labels.csv'
 
 
+def canonical_species_name(name):
+    return 'Corvus monedula' if name == 'Coloeus monedula' else name
+
+
 @lru_cache(maxsize=1)
 def get_v3_labels():
     with open(os.path.join(MODEL_PATH, V3_LABELS), newline='', encoding='utf-8-sig') as source:
@@ -30,6 +34,11 @@ def get_v3_labels():
     if not rows or any(int(row['ix']) != index for index, row in enumerate(rows)):
         raise ValueError('BirdNET V3 labels are missing or out of order')
     return rows
+
+
+def get_v3_non_animal_names():
+    return {row['scientific_name'] for row in get_v3_labels()
+            if row['taxon_group'] in ('Anthropogenic', 'Geophony', 'Music')}
 
 
 def v3_week(date):

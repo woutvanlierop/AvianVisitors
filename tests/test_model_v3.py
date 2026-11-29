@@ -2,14 +2,19 @@ import sys
 import types
 import unittest
 import os
+import sqlite3
+import tempfile
+from contextlib import closing
 from datetime import datetime
 from unittest.mock import Mock, patch
 
 import numpy as np
 
-from scripts.utils.analysis import filter_humans
-from scripts.utils.helpers import V3_MODEL, V3_MODEL_FILE, get_language, v3_week
+from scripts.utils.analysis import filter_humans, run_analysis
+from scripts.utils.helpers import V3_MODEL, V3_MODEL_FILE, canonical_species_name, get_language, v3_week
 from scripts.utils.models import BirdNetV3, BirdNetV3Geo
+from scripts.utils.db import migrate_detection_names
+from scripts import recover_history
 from tests.helpers import Settings
 
 
@@ -93,6 +98,25 @@ class TestBirdNetV3(unittest.TestCase):
             result = filter_humans([[('Homo sapiens', 0.9), ('Bird', 0.8)]])
         self.assertEqual(result, [[('Human_Human', 0.0)]])
 
+    def test_non_animal_labels_are_removed_after_privacy_check(self):
+        settings = Settings.with_defaults()
+        settings['MODEL'] = V3_MODEL
+        labels = [{'scientific_name': 'Music', 'taxon_group': 'Music'},
+                  {'scientific_name': 'Siren', 'taxon_group': 'Anthropogenic'},
+                  {'scientific_name': 'Bird', 'taxon_group': 'Aves'}]
+        predictions = [[('Music', 0.99), ('Siren', 0.98), ('Bird', 0.9)],
+                       [('Music', 0.99), ('Homo sapiens', 0.8), ('Bird', 0.7)]]
+        with patch('scripts.utils.helpers._load_settings', return_value=settings), patch(
+            'scripts.utils.helpers.get_v3_labels', return_value=labels
+        ):
+            result = filter_humans(predictions)
+        self.assertEqual(result, [[('Human_Human', 0.0)], [('Human_Human', 0.0)]])
+        with patch('scripts.utils.helpers._load_settings', return_value=settings), patch(
+            'scripts.utils.helpers.get_v3_labels', return_value=labels
+        ):
+            result = filter_humans([predictions[0]])
+        self.assertEqual(result, [[('Bird', 0.9)]])
+
     def test_v3_privacy_threshold_uses_the_v3_class_count(self):
         settings = Settings.with_defaults()
         settings['MODEL'] = V3_MODEL
@@ -108,3 +132,72 @@ class TestBirdNetV3(unittest.TestCase):
         self.assertEqual(v3_week(datetime(2026, 1, 31)), 4)
         self.assertEqual(v3_week(datetime(2026, 2, 1)), 5)
         self.assertEqual(v3_week(datetime(2026, 12, 31)), 48)
+
+    def test_jackdaw_names_share_existing_identity(self):
+        self.assertEqual(canonical_species_name('Coloeus monedula'), 'Corvus monedula')
+        self.assertEqual(canonical_species_name('Corvus monedula'), 'Corvus monedula')
+        self.assertEqual(canonical_species_name('Coloeus dauuricus'), 'Coloeus dauuricus')
+
+    def test_jackdaw_detection_matches_old_range_and_list_names(self):
+        settings = Settings.with_defaults()
+        settings['MODEL'] = V3_MODEL
+        file = types.SimpleNamespace(file_name='test.wav', file_date=datetime(2026, 5, 1))
+        with patch('scripts.utils.helpers._load_settings', return_value=settings), patch(
+            'scripts.utils.analysis.loadCustomSpeciesList', side_effect=[['Corvus monedula'], [], []]
+        ), patch('scripts.utils.analysis.load_global_model', return_value=types.SimpleNamespace(
+            sample_rate=32000, chunk_duration=3
+        )), patch('scripts.utils.analysis.get_language', return_value={'Corvus monedula': 'Kauw'}), patch(
+            'scripts.utils.analysis.readAudioData', return_value=[]
+        ), patch('scripts.utils.analysis.analyzeAudioData', return_value=(
+            {'0;3': [('Coloeus monedula', 0.9)]}, ['Corvus monedula']
+        )):
+            detections = run_analysis(file)
+        self.assertEqual([(item.scientific_name, item.common_name) for item in detections],
+                         [('Corvus monedula', 'Kauw')])
+
+    def test_existing_detections_are_merged_and_non_animals_archived_once(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database = os.path.join(directory, 'birds.db')
+            with closing(sqlite3.connect(database)) as con, con:
+                con.execute('CREATE TABLE detections (Sci_Name TEXT, Com_Name TEXT, File_Name TEXT)')
+                con.executemany('INSERT INTO detections VALUES (?, ?, ?)', [
+                    ('Corvus monedula', 'Kauw', 'old.wav'),
+                    ('Coloeus monedula', 'Kauw', 'new.wav'),
+                    ('Siren', 'Siren', 'siren.wav'),
+                    ('Pica pica', 'Ekster', 'magpie.wav'),
+                ])
+            with patch('scripts.utils.db.DB_PATH', database), patch(
+                'scripts.utils.db.MODEL_PATH', directory
+            ), patch('scripts.utils.db.V3_LABELS', 'labels.csv'), patch(
+                'scripts.utils.db.get_v3_non_animal_names', return_value={'Siren'}
+            ):
+                open(os.path.join(directory, 'labels.csv'), 'w').close()
+                migrate_detection_names()
+                migrate_detection_names()
+            with closing(sqlite3.connect(database)) as con:
+                rows = con.execute('SELECT Sci_Name, File_Name FROM detections ORDER BY File_Name').fetchall()
+                archived = con.execute('SELECT Sci_Name, File_Name FROM excluded_non_animal_detections').fetchall()
+            self.assertEqual(rows, [('Pica pica', 'magpie.wav'), ('Corvus monedula', 'new.wav'),
+                                    ('Corvus monedula', 'old.wav')])
+            self.assertEqual(archived, [('Siren', 'siren.wav')])
+
+    def test_recovery_skips_non_animal_and_normalizes_jackdaw(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database = os.path.join(directory, 'birds.db')
+            with closing(sqlite3.connect(database)) as con, con:
+                con.execute('CREATE TABLE detections (Date, Time, Sci_Name, Com_Name, Confidence, Lat, Lon, '
+                            'Cutoff, Week, Sens, Overlap, File_Name)')
+            open(os.path.join(directory, 'labels.csv'), 'w').close()
+            detections = [
+                {'date': '2026-05-01', 'time': '10:00:00', 'common_name': 'Kauw', 'file_name': 'jackdaw.wav'},
+                {'date': '2026-05-01', 'time': '10:01:00', 'common_name': 'Siren', 'file_name': 'siren.wav'},
+            ]
+            with patch.object(recover_history, 'DB_PATH', database), patch.object(
+                recover_history, 'MODEL_PATH', directory
+            ), patch.object(recover_history, 'V3_LABELS', 'labels.csv'), patch.object(
+                recover_history, 'get_v3_non_animal_names', return_value={'Siren'}
+            ), patch.object(recover_history, 'extract_scientific_name', side_effect=['Coloeus monedula', 'Siren']):
+                recover_history.recover_database(detections)
+            with closing(sqlite3.connect(database)) as con:
+                rows = con.execute('SELECT Sci_Name, File_Name FROM detections').fetchall()
+            self.assertEqual(rows, [('Corvus monedula', 'jackdaw.wav')])

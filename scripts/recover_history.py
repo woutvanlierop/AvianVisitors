@@ -19,6 +19,11 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
+try:
+    from .utils.helpers import canonical_species_name, get_v3_non_animal_names, MODEL_PATH, V3_LABELS
+except ImportError:
+    from utils.helpers import canonical_species_name, get_v3_non_animal_names, MODEL_PATH, V3_LABELS
+
 # Configuration
 HOME_DIR = Path.home()
 BIRDNET_ROOT_CANDIDATES = [
@@ -322,6 +327,8 @@ def recover_database(detections, dry_run=False):
             print(f"ERROR: Could not connect to database: {e}")
             return
     
+    non_animal = get_v3_non_animal_names() if os.path.isfile(os.path.join(MODEL_PATH, V3_LABELS)) else set()
+
     # Process each detection
     successful = 0
     skipped = 0
@@ -331,7 +338,10 @@ def recover_database(detections, dry_run=False):
         try:
             # Extract confidence from file metadata if possible (default to 0.7)
             confidence = CUTOFF
-            sci_name = extract_scientific_name(detection['common_name'])
+            sci_name = canonical_species_name(extract_scientific_name(detection['common_name']))
+            if sci_name in non_animal:
+                skipped += 1
+                continue
             
             if dry_run:
                 print(f"  {detection['date']} {detection['time']} | "

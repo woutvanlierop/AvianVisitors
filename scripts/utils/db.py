@@ -1,10 +1,33 @@
 import sqlite3
+import os
 import time as timeim
 from datetime import datetime
 
-from .helpers import DB_PATH
+from .helpers import DB_PATH, MODEL_PATH, V3_LABELS, get_v3_non_animal_names
 
 _DB = None
+
+
+def migrate_detection_names():
+    if not os.path.isfile(DB_PATH):
+        return
+    non_animal = get_v3_non_animal_names() if os.path.isfile(os.path.join(MODEL_PATH, V3_LABELS)) else set()
+    con = sqlite3.connect(f'file:{DB_PATH}?mode=rw', uri=True, timeout=30)
+    try:
+        with con:
+            con.execute('UPDATE detections SET Sci_Name = ? WHERE Sci_Name = ?',
+                        ('Corvus monedula', 'Coloeus monedula'))
+            if non_animal:
+                placeholders = ','.join('?' for _ in non_animal)
+                params = tuple(sorted(non_animal))
+                where = f'Sci_Name IN ({placeholders})'
+                if con.execute(f'SELECT 1 FROM detections WHERE {where} LIMIT 1', params).fetchone():
+                    con.execute('CREATE TABLE IF NOT EXISTS excluded_non_animal_detections AS '
+                                'SELECT * FROM detections WHERE 0')
+                    con.execute(f'INSERT INTO excluded_non_animal_detections SELECT * FROM detections WHERE {where}', params)
+                    con.execute(f'DELETE FROM detections WHERE {where}', params)
+    finally:
+        con.close()
 
 
 def get_db():

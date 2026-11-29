@@ -47,7 +47,7 @@ Installer assumes passwordless sudo (Raspberry Pi OS Lite default - if you've ti
 
 ```bash
 ssh <your-username>@birdnet.local
-curl -s https://raw.githubusercontent.com/Twarner491/AvianVisitors/avian-visitors/newinstaller.sh | bash
+curl -s https://raw.githubusercontent.com/woutvanlierop/AvianVisitors/avian-visitors/newinstaller.sh | bash
 ```
 
 Clones this fork, installs BirdNET-Pi, symlinks the AvianVisitors overlay into the Caddy web root. Takes 20-40 minutes. Reboots when done.
@@ -66,6 +66,8 @@ On a 64-bit Pi, install the runtime and the official V3.0.1 pruned acoustic and 
 The pruned acoustic model is approximately 72 MB; allow at least 300 MB of free space for downloads and extracted models. It is smaller than the full model but may give different scores. Then select `BirdNET+_V3.0_Global_12K_FP16` in the BirdNET-Pi settings and update settings. V2.4 remains available. V3 is more computationally demanding; check the analysis service and tune the confidence threshold on your device. BirdWeather uploads are disabled for V3 until its API algorithm identifier is verified. Existing detections are not reanalyzed.
 
 If V3 was already selected before updating, stop `birdnet_analysis`, run the installation commands above, then start `birdnet_analysis` again. The existing V3 setting now loads the pruned model. The previously downloaded full model remains on disk and is no longer used.
+
+V3 non-animal sound classes are excluded from detections. When analysis starts, existing non-animal detections are moved to the `excluded_non_animal_detections` table in the database; their recording files are not deleted. Jackdaw detections using `Coloeus monedula` are grouped with existing `Corvus monedula` detections using the latter name for compatibility.
 
 The V3 model weights are licensed under Apache 2.0 and accompanied by an [acceptable use policy](https://github.com/birdnet-team/birdnet-V3.0-dev/blob/main/ACCEPTABLE_USE.md). See the [official model release](https://zenodo.org/records/24362980) for details.
 

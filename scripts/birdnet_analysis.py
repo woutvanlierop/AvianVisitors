@@ -14,6 +14,7 @@ from inotify.constants import IN_CLOSE_WRITE
 from utils.analysis import load_global_model, run_analysis
 from utils.helpers import get_settings, get_wav_files, ANALYZING_NOW
 from utils.classes import ParseFileName
+from utils.db import migrate_detection_names
 from utils.reporting import extract_detection, summary, write_to_file, write_to_db, apprise, bird_weather, heartbeat, \
     update_json_file
 
@@ -29,6 +30,7 @@ def sig_handler(sig_num, curr_stack_frame):
 
 
 def main():
+    migrate_detection_names()
     load_global_model()
     conf = get_settings()
     i = inotify.adapters.Inotify()
