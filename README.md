@@ -71,6 +71,8 @@ V3 non-animal sound classes are excluded from detections. When analysis starts, 
 
 About 800 V3 classes are unknown to the geographic model (remote island endemics, marine mammals, tropical insects and frogs). They are treated as absent at your location instead of always allowed; add a species to the whitelist if you do want it detected.
 
+Each V3 detection is checked again in a window half a second earlier and later, and dropped when the species does not come close to the confidence threshold in either. This removes false detections that depend on the exact 3 second window, at the cost of one or two extra model runs per detection. See [NOISE_SOLUTIONS.md](NOISE_SOLUTIONS.md#false-detections).
+
 The V3 model weights are licensed under Apache 2.0 and accompanied by an [acceptable use policy](https://github.com/birdnet-team/birdnet-V3.0-dev/blob/main/ACCEPTABLE_USE.md). See the [official model release](https://zenodo.org/records/24362980) for details.
 
 ### Electrical noise

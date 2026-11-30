@@ -13,6 +13,11 @@ log = logging.getLogger(__name__)
 
 MODEL = None
 
+# A detection is confirmed when the species still reaches this fraction of CONFIDENCE in a window
+# moved this many seconds earlier or later.
+CONFIRM_SHIFT_SECONDS = 0.5
+CONFIRM_SCORE_FRACTION = 0.7
+
 
 def loadCustomSpeciesList(path):
     species_list = []
@@ -56,11 +61,46 @@ def readAudioData(path, overlap, sample_rate, chunk_duration):
 
     log.info('READING DONE! READ %d CHUNKS.', len(chunks))
 
-    return chunks
+    return sig, chunks
 
 
-def analyzeAudioData(chunks, overlap, lat, lon, week):
+def shiftedChunk(sig, start, shift, length):
+    """Return length samples of sig beginning at start + shift; outside the recording is silence."""
+    begin = start + shift
+    chunk = np.zeros(length)
+    part = sig[max(begin, 0):max(begin + length, 0)]
+    offset = max(-begin, 0)
+    chunk[offset:offset + len(part)] = part
+    return chunk
+
+
+def confirmDetections(model, sig, start, prediction, threshold):
+    """
+    Remove detections from the prediction of the chunk at sample start that do not survive moving the window.
+
+    A call keeps its score when the window moves half a second, because it is still inside the window in at
+    least one direction. A score that depends on the exact framing collapses; on this station that separated
+    false detections from real ones for BirdNET V3.
+    """
+    unconfirmed = {name: score for name, score in prediction if score >= threshold}
+    length = int(model.chunk_duration * model.sample_rate)
+    shift = int(CONFIRM_SHIFT_SECONDS * model.sample_rate)
+
+    for direction in (-shift, shift):
+        if not unconfirmed:
+            break
+        scores = dict(model.predict(shiftedChunk(sig, start, direction, length)))
+        unconfirmed = {name: score for name, score in unconfirmed.items()
+                       if scores.get(name, 0.0) < CONFIRM_SCORE_FRACTION * threshold}
+
+    for name, score in unconfirmed.items():
+        log.info('Not confirmed when the window is moved %.1f s, dropped: %s %.2f', CONFIRM_SHIFT_SECONDS, name, score)
+    return [entry for entry in prediction if entry[0] not in unconfirmed]
+
+
+def analyzeAudioData(sig, chunks, overlap, lat, lon, week):
     detections = []
+    conf = get_settings()
     model = load_global_model()
 
     start = time.time()
@@ -77,7 +117,12 @@ def analyzeAudioData(chunks, overlap, lat, lon, week):
 
     labeled = {}
     pred_start = 0.0
-    for p in filter_humans(detections):
+    step = int((model.chunk_duration - overlap) * model.sample_rate)
+    for index, p in enumerate(filter_humans(detections)):
+        # Measured for V3 only; the same check cost V2.4 real detections.
+        if conf['MODEL'] == V3_MODEL:
+            p = confirmDetections(model, sig, index * step, p, conf.getfloat('CONFIDENCE'))
+
         # Save timestamp and result
         pred_end = pred_start + model.chunk_duration
         labeled[str(pred_start) + ';' + str(pred_end)] = p
@@ -154,15 +199,15 @@ def run_analysis(file):
 
     # Read audio data & handle errors
     try:
-        audio_data = readAudioData(file.file_name, conf.getfloat('OVERLAP'), model.sample_rate, model.chunk_duration)
+        sig, chunks = readAudioData(file.file_name, conf.getfloat('OVERLAP'), model.sample_rate, model.chunk_duration)
     except (NameError, TypeError) as e:
         log.error("Error with the following info: %s", e)
         return []
 
     # Process audio data and get detections
     week = v3_week(file.file_date) if conf['MODEL'] == V3_MODEL else file.week
-    raw_detections, predicted_species_list = analyzeAudioData(audio_data, conf.getfloat('OVERLAP'), conf.getfloat('LATITUDE'),
-                                                              conf.getfloat('LONGITUDE'), week)
+    raw_detections, predicted_species_list = analyzeAudioData(sig, chunks, conf.getfloat('OVERLAP'),
+                                                              conf.getfloat('LATITUDE'), conf.getfloat('LONGITUDE'), week)
     confident_detections = []
     for time_slot, entries in raw_detections.items():
         if not entries:

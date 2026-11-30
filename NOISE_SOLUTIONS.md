@@ -38,8 +38,27 @@ The notch comb removed 5 to 13 dB of everything between 1 and 2 kHz, missed ever
 - **Saved clips and their spectrograms are cleaned** (`EXTRACTION_NOISE_FILTER=1`, or *Noise Filter for Extractions* in the advanced settings). Steady tones are located in each recording, tracked as they change, and subtracted, and everything below 180 Hz is removed. A call louder than the tone it crosses passes unchanged. On the mains-powered recordings this removes 6 to 7 dB of the noise above 180 Hz and most of the visible lines.
 - **The live spectrogram is not filtered**, so it keeps showing what the microphone delivers.
 - **BirdNET V3 no longer accepts species it has no location data for.** About 800 classes (Amazon river dolphin, narwhal, Pacific island endemics) were allowed everywhere. None of them is on the Belgian list.
+- **BirdNET V3 detections are confirmed with a moved window.** See the next section.
 
 The clip filter hides the interference; it does not make the microphone hear better. Faint birds under the buzz stay faint. The real fix is at the source.
+
+## False detections
+
+Nine wrong detections from 30 November (three barn owls and a night heron in daylight, three ravens, a hooded crow, a house cricket; confidence 0.70 to 0.88) were analysed with both models:
+
+- **They are not caused by the buzz.** Every clip contains a real sound, and V3 gives the same wrong species on the cleaned clip. Filtering the audio cannot remove them.
+- **Four of the nine depend on the exact 3 second window.** Moved half a second, the score collapses (0.69 to 0.05, 0.71 to 0.17). Real birds keep their score: 139 of 139 real detections stayed above 0.7 times the threshold in a moved window.
+- **The other five are stable mistakes.** The model keeps calling the sound a barn owl or a raven wherever the window is, and V2.4 agrees on the barn owls. The hooded crow is a real crow that V3 scores about equally as hooded and carrion crow.
+
+What was tried and does not separate wrong from real detections: the confidence value, the score of the human, music and vehicle classes, agreement with V2.4, and the half-silent last chunk of each recording.
+
+So for V3, every detection is now checked again in a window half a second earlier and half a second later, and kept only if the species reaches 0.7 times `CONFIDENCE` in one of them. Dropped detections are logged as `Not confirmed when the window is moved`. This costs one extra model run for most detections; on recordings full of birds that was about 40% more model runs, so check that the analysis log does not report a growing backlog. V2.4 is not checked this way, because there it removed 2 of 17 real detections.
+
+For the stable mistakes, the tools are per species:
+
+- **The exclude list** (*Tools*, *Excluded Species List*) is the precise one. Hooded crow and house cricket are on neither `model/leuven-birds.txt` nor `model/be-birds.txt`.
+- **`SF_THRESH`** only helps for species the location model finds unlikely. At Leuven in late November it rates hooded crow 0.21 and house cricket 0.15, so 0.25 removes both while keeping the 30 common local birds that were checked, but it also drops 54 of the 231 species of the Leuven list that are allowed at 0.03. It cannot remove raven (0.89) or barn owl (0.88), which rate like blackcap and tawny owl.
+- **`CONFIDENCE`** does not help here: the wrong detections scored as high as the real ones.
 
 ## Fixing the source
 
@@ -64,11 +83,3 @@ Reference values from this station:
 | 12 July, mains | 83 and 91 | +24 and +28 dB | -70 dBFS |
 | 17 August | 17 | +8 dB | -52 dBFS (wind or handling) |
 | 29 November, mains | 53 | +25 dB | -65 dBFS |
-
-## If odd detections remain
-
-These were not tested here, but they are the settings that decide what gets through:
-
-- `CONFIDENCE`: raise it to drop marginal detections.
-- `SF_THRESH`: raise it to allow only species that are likely at your location and time of year.
-- The exclude list, for a species that keeps being reported wrongly.

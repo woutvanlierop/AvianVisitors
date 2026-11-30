@@ -10,7 +10,7 @@ from unittest.mock import Mock, patch
 
 import numpy as np
 
-from scripts.utils.analysis import filter_humans, run_analysis
+from scripts.utils.analysis import analyzeAudioData, filter_humans, run_analysis, splitSignal
 from scripts.utils.helpers import V3_MODEL, V3_MODEL_FILE, canonical_species_name, get_language, v3_week
 from scripts.utils.models import BirdNetV3, BirdNetV3Geo
 from scripts.utils.db import migrate_detection_names
@@ -152,7 +152,7 @@ class TestBirdNetV3(unittest.TestCase):
         ), patch('scripts.utils.analysis.load_global_model', return_value=types.SimpleNamespace(
             sample_rate=32000, chunk_duration=3
         )), patch('scripts.utils.analysis.get_language', return_value={'Corvus monedula': 'Kauw'}), patch(
-            'scripts.utils.analysis.readAudioData', return_value=[]
+            'scripts.utils.analysis.readAudioData', return_value=([], [])
         ), patch('scripts.utils.analysis.analyzeAudioData', return_value=(
             {'0;3': [('Coloeus monedula', 0.9)]}, ['Corvus monedula']
         )):
@@ -169,13 +169,57 @@ class TestBirdNetV3(unittest.TestCase):
         ), patch('scripts.utils.analysis.load_global_model', return_value=types.SimpleNamespace(
             sample_rate=32000, chunk_duration=3
         )), patch('scripts.utils.analysis.get_language', return_value={'Troglodytes troglodytes': 'Winterkoning'}), patch(
-            'scripts.utils.analysis.readAudioData', return_value=[]
+            'scripts.utils.analysis.readAudioData', return_value=([], [])
         ), patch('scripts.utils.analysis.analyzeAudioData', return_value=(
             {'0;3': [('Nannus troglodytes', 0.9)]}, ['Troglodytes troglodytes']
         )):
             detections = run_analysis(file)
         self.assertEqual([(item.scientific_name, item.common_name) for item in detections],
                          [('Troglodytes troglodytes', 'Winterkoning')])
+
+    def analyze(self, sig, score, model=V3_MODEL):
+        """Run analyzeAudioData on sig with a model that scores 'Bird' as score(chunk) at 10 samples per second."""
+        settings = Settings.with_defaults()
+        settings['MODEL'] = model
+        fake = types.SimpleNamespace(sample_rate=10, chunk_duration=3, set_meta_data=Mock(), get_species_list=Mock(
+            return_value=[]), predict=Mock(side_effect=lambda chunk: [('Bird', score(chunk)), ('Other', 0.1)]))
+        with patch('scripts.utils.helpers._load_settings', return_value=settings), patch(
+            'scripts.utils.helpers.get_v3_labels', return_value=[]
+        ), patch('scripts.utils.analysis.load_global_model', return_value=fake):
+            labeled, _ = analyzeAudioData(sig, splitSignal(sig, 10, 0.0), 0.0, 50.0, 5.0, 20)
+        return [dict(entries).get('Bird') for entries in labeled.values()], fake.predict.call_count
+
+    def test_detection_that_depends_on_the_exact_window_is_dropped(self):
+        sig = np.zeros(90)
+        sig[30] = 1.0
+
+        def framing_artifact(chunk):
+            return 0.9 if chunk[0] == 1.0 else 0.0
+        scores, calls = self.analyze(sig, framing_artifact)
+        self.assertEqual(scores, [0.0, None, 0.0])
+        # three chunks, and both shifted windows for the one chunk with a candidate
+        self.assertEqual(calls, 5)
+
+        scores, calls = self.analyze(sig, framing_artifact, model='BirdNET_GLOBAL_6K_V2.4_Model_FP16')
+        self.assertEqual((scores, calls), ([0.0, 0.9, 0.0], 3))
+
+    def test_call_is_confirmed_anywhere_in_the_recording(self):
+        def call_in_window(chunk):
+            return 0.9 if chunk.max() == 1.0 else 0.0
+        # middle of a chunk, and the first and last sample of the recording where only silence lies beyond
+        for position, expected in ((45, [0.0, 0.9, 0.0]), (0, [0.9, 0.0, 0.0]), (89, [0.0, 0.0, 0.9])):
+            sig = np.zeros(90)
+            sig[position] = 1.0
+            scores, _ = self.analyze(sig, call_in_window)
+            self.assertEqual(scores, expected, position)
+
+    def test_weaker_score_in_shifted_window_still_confirms(self):
+        sig = np.zeros(90)
+        sig[30] = 1.0
+
+        def score(chunk):
+            return 0.9 if chunk[0] == 1.0 else 0.5 if chunk.max() == 1.0 else 0.0
+        self.assertEqual(self.analyze(sig, score)[0], [0.0, 0.9, 0.0])
 
     def test_existing_detections_are_merged_and_non_animals_archived_once(self):
         with tempfile.TemporaryDirectory() as directory:
