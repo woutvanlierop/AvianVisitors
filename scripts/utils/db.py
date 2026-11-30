@@ -3,7 +3,7 @@ import os
 import time as timeim
 from datetime import datetime
 
-from .helpers import DB_PATH, MODEL_PATH, V3_LABELS, get_v3_non_animal_names
+from .helpers import DB_PATH, MODEL_PATH, SPECIES_ALIASES, V3_LABELS, get_v3_non_animal_names
 
 _DB = None
 
@@ -15,8 +15,8 @@ def migrate_detection_names():
     con = sqlite3.connect(f'file:{DB_PATH}?mode=rw', uri=True, timeout=30)
     try:
         with con:
-            con.execute('UPDATE detections SET Sci_Name = ? WHERE Sci_Name = ?',
-                        ('Corvus monedula', 'Coloeus monedula'))
+            con.executemany('UPDATE detections SET Sci_Name = ? WHERE Sci_Name = ?',
+                            [(canonical, alias) for alias, canonical in SPECIES_ALIASES.items()])
             if non_animal:
                 placeholders = ','.join('?' for _ in non_animal)
                 params = tuple(sorted(non_animal))

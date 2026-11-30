@@ -138,6 +138,11 @@ class TestBirdNetV3(unittest.TestCase):
         self.assertEqual(canonical_species_name('Corvus monedula'), 'Corvus monedula')
         self.assertEqual(canonical_species_name('Coloeus dauuricus'), 'Coloeus dauuricus')
 
+    def test_wren_names_share_existing_identity(self):
+        self.assertEqual(canonical_species_name('Nannus troglodytes'), 'Troglodytes troglodytes')
+        self.assertEqual(canonical_species_name('Troglodytes troglodytes'), 'Troglodytes troglodytes')
+        self.assertEqual(canonical_species_name('Nannus hiemalis'), 'Nannus hiemalis')
+
     def test_jackdaw_detection_matches_old_range_and_list_names(self):
         settings = Settings.with_defaults()
         settings['MODEL'] = V3_MODEL
@@ -155,6 +160,23 @@ class TestBirdNetV3(unittest.TestCase):
         self.assertEqual([(item.scientific_name, item.common_name) for item in detections],
                          [('Corvus monedula', 'Kauw')])
 
+    def test_wren_detection_matches_old_range_and_list_names(self):
+        settings = Settings.with_defaults()
+        settings['MODEL'] = V3_MODEL
+        file = types.SimpleNamespace(file_name='test.wav', file_date=datetime(2026, 5, 1))
+        with patch('scripts.utils.helpers._load_settings', return_value=settings), patch(
+            'scripts.utils.analysis.loadCustomSpeciesList', side_effect=[['Troglodytes troglodytes'], [], []]
+        ), patch('scripts.utils.analysis.load_global_model', return_value=types.SimpleNamespace(
+            sample_rate=32000, chunk_duration=3
+        )), patch('scripts.utils.analysis.get_language', return_value={'Troglodytes troglodytes': 'Winterkoning'}), patch(
+            'scripts.utils.analysis.readAudioData', return_value=[]
+        ), patch('scripts.utils.analysis.analyzeAudioData', return_value=(
+            {'0;3': [('Nannus troglodytes', 0.9)]}, ['Troglodytes troglodytes']
+        )):
+            detections = run_analysis(file)
+        self.assertEqual([(item.scientific_name, item.common_name) for item in detections],
+                         [('Troglodytes troglodytes', 'Winterkoning')])
+
     def test_existing_detections_are_merged_and_non_animals_archived_once(self):
         with tempfile.TemporaryDirectory() as directory:
             database = os.path.join(directory, 'birds.db')
@@ -163,6 +185,8 @@ class TestBirdNetV3(unittest.TestCase):
                 con.executemany('INSERT INTO detections VALUES (?, ?, ?)', [
                     ('Corvus monedula', 'Kauw', 'old.wav'),
                     ('Coloeus monedula', 'Kauw', 'new.wav'),
+                    ('Troglodytes troglodytes', 'Winterkoning', 'old-wren.wav'),
+                    ('Nannus troglodytes', 'Winterkoning', 'new-wren.wav'),
                     ('Siren', 'Siren', 'siren.wav'),
                     ('Pica pica', 'Ekster', 'magpie.wav'),
                 ])
@@ -177,7 +201,8 @@ class TestBirdNetV3(unittest.TestCase):
             with closing(sqlite3.connect(database)) as con:
                 rows = con.execute('SELECT Sci_Name, File_Name FROM detections ORDER BY File_Name').fetchall()
                 archived = con.execute('SELECT Sci_Name, File_Name FROM excluded_non_animal_detections').fetchall()
-            self.assertEqual(rows, [('Pica pica', 'magpie.wav'), ('Corvus monedula', 'new.wav'),
+            self.assertEqual(rows, [('Pica pica', 'magpie.wav'), ('Troglodytes troglodytes', 'new-wren.wav'),
+                                    ('Corvus monedula', 'new.wav'), ('Troglodytes troglodytes', 'old-wren.wav'),
                                     ('Corvus monedula', 'old.wav')])
             self.assertEqual(archived, [('Siren', 'siren.wav')])
 

@@ -21,10 +21,14 @@ V3_MODEL_FILE = 'BirdNET+_V3.0_Global_12K_FP16_pruned.onnx'
 V3_LABELS = 'BirdNET+_V3.0_Global_12K_Labels.csv'
 V3_GEO_MODEL = 'BirdNET+_Geomodel_V3.0.5_Global_14K_FP16.onnx'
 V3_GEO_LABELS = 'BirdNET+_Geomodel_V3.0.5_Global_14K_Labels.csv'
+SPECIES_ALIASES = {
+    'Coloeus monedula': 'Corvus monedula',
+    'Nannus troglodytes': 'Troglodytes troglodytes',
+}
 
 
 def canonical_species_name(name):
-    return 'Corvus monedula' if name == 'Coloeus monedula' else name
+    return SPECIES_ALIASES.get(name, name)
 
 
 @lru_cache(maxsize=1)
