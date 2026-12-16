@@ -85,6 +85,10 @@ To measure how much interference the microphone picks up, for example before and
 
 See [NOISE_SOLUTIONS.md](NOISE_SOLUTIONS.md) for how to read the report and what to do about the source.
 
+### False detections
+
+With every model, each detection is checked again in a window half a second earlier and later, and dropped when the species does not reach 0.7 times the confidence threshold in either. This removes false detections that depend on the exact 3 second window, at the cost of one or two extra model runs per detection; with V2.4 it also drops some real detections. See [NOISE_SOLUTIONS.md](NOISE_SOLUTIONS.md#false-detections).
+
 ---
 
 ## 3. (Optional) Restyle the illustrations
