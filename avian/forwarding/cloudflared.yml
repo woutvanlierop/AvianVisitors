@@ -1,7 +1,7 @@
 # Cloudflare Tunnel config - copy to /etc/cloudflared/config.yml and
 # replace TUNNEL_UUID with the value printed by `cloudflared tunnel create`.
-tunnel: TUNNEL_UUID
-credentials-file: /etc/cloudflared/TUNNEL_UUID.json
+tunnel: 6cb89cd9-d616-46b1-9f6d-a3bece0fcbff
+credentials-file: /etc/cloudflared/6cb89cd9-d616-46b1-9f6d-a3bece0fcbff.json
 
 ingress:
   # Public collage - points at the local Caddy on port 80.

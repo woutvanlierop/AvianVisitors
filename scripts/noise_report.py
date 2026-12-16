@@ -9,8 +9,7 @@ import os
 import librosa
 import numpy as np
 import soundfile
-
-from utils.audio_filter import clean_recording, steady_tone_profile, tone_fft_size
+from scipy.ndimage import percentile_filter
 
 LOWEST_HZ = 180.0
 
@@ -23,13 +22,18 @@ def band_level_db(audio, sample_rate, lowest_hz=0.0):
     return 10.0 * np.log10(max(mean_square, 1e-20))
 
 
-def find_tones(audio, sample_rate, threshold_db=4.5):
+def find_tones(audio, sample_rate, threshold_db=4.5, resolution_hz=6.0, neighbourhood_hz=120.0):
     """Return (frequency in Hz, dB above the surrounding noise) of every steady tone, strongest first."""
-    n_fft = tone_fft_size(sample_rate)
+    n_fft = 2 ** int(round(np.log2(sample_rate / resolution_hz)))
     if len(audio) < 16 * n_fft:
         return []
     magnitude = np.abs(librosa.stft(audio, n_fft=n_fft, hop_length=n_fft // 4))
-    excess_db, _ = steady_tone_profile(magnitude, sample_rate)
+    # The median over time is high only for a tone present in at least half of the recording,
+    # which electrical interference is and birdsong is not.
+    level_db = 20.0 * np.log10(np.maximum(np.median(magnitude, axis=1), 1e-10))
+    # A low percentile, so that several tones inside one neighbourhood do not lift the noise estimate.
+    size = max(5, int(round(neighbourhood_hz * n_fft / sample_rate)) | 1)
+    excess_db = level_db - percentile_filter(level_db, 30, size=size, mode='nearest')
     frequencies = np.arange(len(excess_db)) * sample_rate / n_fft
     candidates = np.flatnonzero((excess_db > threshold_db) & (frequencies >= LOWEST_HZ))
     # One tone spreads over a few bins: keep the strongest bin of each.
@@ -54,7 +58,6 @@ def report(path):
     mono = audio.mean(axis=1)
     total = band_level_db(mono, sample_rate)
     above = band_level_db(mono, sample_rate, LOWEST_HZ)
-    cleaned = band_level_db(clean_recording(mono, sample_rate, LOWEST_HZ), sample_rate, LOWEST_HZ)
     low_share = 100.0 * (1.0 - 10.0 ** ((above - total) / 10.0))
     tones = find_tones(mono, sample_rate)
 
@@ -67,7 +70,7 @@ def report(path):
         print('  strongest: ' + ', '.join(f'{frequency:.0f} Hz (+{excess:.0f} dB)' for frequency, excess in tones[:8]))
     else:
         print(f'  steady tones above {LOWEST_HZ:.0f} Hz: none')
-    print(f'  noise above {LOWEST_HZ:.0f} Hz: {above:.1f} dBFS as recorded, {cleaned:.1f} dBFS after the extraction noise filter')
+    print(f'  noise above {LOWEST_HZ:.0f} Hz: {above:.1f} dBFS')
 
 
 if __name__ == '__main__':

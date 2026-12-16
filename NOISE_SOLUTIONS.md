@@ -35,12 +35,15 @@ The notch comb removed 5 to 13 dB of everything between 1 and 2 kHz, missed ever
 
 ## What the software does now
 
-- **Saved clips and their spectrograms are cleaned** (`EXTRACTION_NOISE_FILTER=1`, or *Noise Filter for Extractions* in the advanced settings). Steady tones are located in each recording, tracked as they change, and subtracted, and everything below 180 Hz is removed. A call louder than the tone it crosses passes unchanged. On the mains-powered recordings this removes 6 to 7 dB of the noise above 180 Hz and most of the visible lines.
-- **The live spectrogram is not filtered**, so it keeps showing what the microphone delivers.
+- **Nothing is filtered.** BirdNET analyses the recording as recorded, and the saved clips and spectrograms are cut from it unchanged.
 - **BirdNET V3 no longer accepts species it has no location data for.** About 800 classes (Amazon river dolphin, narwhal, Pacific island endemics) were allowed everywhere. None of them is on the Belgian list.
-- **BirdNET V3 detections are confirmed with a moved window.** See the next section.
 
-The clip filter hides the interference; it does not make the microphone hear better. Faint birds under the buzz stay faint. The real fix is at the source.
+Two additions from late November 2026 were removed again in December because they did not help in practice:
+
+- A noise filter for the saved clips and their spectrograms. It subtracted the steady tones and everything below 180 Hz, which took 6 to 7 dB of the noise above 180 Hz out of the clips, but it changed nothing about what BirdNET detects.
+- A check that scored each V3 detection again in a moved window. See the next section.
+
+The real fix is at the source.
 
 ## False detections
 
@@ -52,9 +55,9 @@ Nine wrong detections from 30 November (three barn owls and a night heron in day
 
 What was tried and does not separate wrong from real detections: the confidence value, the score of the human, music and vehicle classes, agreement with V2.4, and the half-silent last chunk of each recording.
 
-So for V3, every detection is now checked again in a window half a second earlier and half a second later, and kept only if the species reaches 0.7 times `CONFIDENCE` in one of them. Dropped detections are logged as `Not confirmed when the window is moved`. This costs one extra model run for most detections; on recordings full of birds that was about 40% more model runs, so check that the analysis log does not report a growing backlog. V2.4 is not checked this way, because there it removed 2 of 17 real detections.
+A check built on this kept a V3 detection only if the species reached 0.7 times `CONFIDENCE` in a window half a second earlier or later. In testing it dropped four of the nine and none of 98 real detections, for about 40% more model runs on recordings full of birds; on V2.4 it removed 2 of 17 real detections. It was removed in December because it did not help in practice.
 
-For the stable mistakes, the tools are per species:
+What remains are per-species tools:
 
 - **The exclude list** (*Tools*, *Excluded Species List*) is the precise one. Hooded crow and house cricket are on neither `model/leuven-birds.txt` nor `model/be-birds.txt`.
 - **`SF_THRESH`** only helps for species the location model finds unlikely. At Leuven in late November it rates hooded crow 0.21 and house cricket 0.15, so 0.25 removes both while keeping the 30 common local birds that were checked, but it also drops 54 of the 231 species of the Leuven list that are allowed at 0.03. It cannot remove raven (0.89) or barn owl (0.88), which rate like blackcap and tawny owl.
@@ -74,7 +77,7 @@ In order of how well the evidence supports them:
 ~/BirdNET-Pi/birdnet/bin/python3 ~/BirdNET-Pi/scripts/noise_report.py ~/BirdSongs/StreamData/*.wav
 ```
 
-For each recording this prints the share of energy below 180 Hz, the number of steady tones and how many are mains harmonics, the strongest tones, and the noise level before and after the clip filter. Run it before and after a hardware change; fewer and weaker tones means the change worked. Recordings are deleted once analysed, so copy a few out of `StreamData` first if you want to compare later.
+For each recording this prints the share of energy below 180 Hz, the number of steady tones and how many are mains harmonics, the strongest tones, and the noise level above 180 Hz. Run it before and after a hardware change; fewer and weaker tones means the change worked. Recordings are deleted once analysed, so copy a few out of `StreamData` first if you want to compare later.
 
 Reference values from this station:
 
