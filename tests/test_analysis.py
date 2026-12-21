@@ -1,11 +1,8 @@
 import os
-import types
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 
-import numpy as np
-
-from scripts.utils.analysis import analyzeAudioData, run_analysis, splitSignal
+from scripts.utils.analysis import run_analysis
 from scripts.utils.classes import ParseFileName
 from tests.helpers import TESTDATA, Settings
 from scripts.utils.analysis import filter_humans
@@ -49,43 +46,6 @@ class TestRunAnalysis(unittest.TestCase):
         for det, expected in zip(detections, expected_results):
             self.assertAlmostEqual(det.confidence, expected['confidence'], delta=1e-4)
             self.assertEqual(det.scientific_name, expected['sci_name'])
-
-
-class TestConfirmDetections(unittest.TestCase):
-
-    def analyze(self, sig, score):
-        """Run analyzeAudioData on sig with a model that scores 'Bird' as score(chunk) at 10 samples per second."""
-        fake = types.SimpleNamespace(sample_rate=10, chunk_duration=3, set_meta_data=Mock(), get_species_list=Mock(
-            return_value=[]), predict=Mock(side_effect=lambda chunk: [('Bird', score(chunk)), ('Other', 0.1)]))
-        with patch('scripts.utils.helpers._load_settings', return_value=Settings.with_defaults()), patch(
-            'scripts.utils.analysis.load_global_model', return_value=fake
-        ):
-            labeled, _ = analyzeAudioData(sig, splitSignal(sig, 10, 0.0), 0.0, 50.0, 5.0, 20)
-        return [dict(entries).get('Bird') for entries in labeled.values()], fake.predict.call_count
-
-    def test_detection_that_depends_on_the_exact_window_is_dropped(self):
-        sig = np.zeros(90)
-        sig[30] = 1.0
-        scores, calls = self.analyze(sig, lambda chunk: 0.9 if chunk[0] == 1.0 else 0.0)
-        self.assertEqual(scores, [0.0, None, 0.0])
-        # three chunks, and both shifted windows for the one chunk with a candidate
-        self.assertEqual(calls, 5)
-
-    def test_call_is_confirmed_anywhere_in_the_recording(self):
-        # middle of a chunk, and the first and last sample of the recording where only silence lies beyond
-        for position, expected in ((45, [0.0, 0.9, 0.0]), (0, [0.9, 0.0, 0.0]), (89, [0.0, 0.0, 0.9])):
-            sig = np.zeros(90)
-            sig[position] = 1.0
-            scores, _ = self.analyze(sig, lambda chunk: 0.9 if chunk.max() == 1.0 else 0.0)
-            self.assertEqual(scores, expected, position)
-
-    def test_weaker_score_in_shifted_window_still_confirms(self):
-        sig = np.zeros(90)
-        sig[30] = 1.0
-
-        def score(chunk):
-            return 0.9 if chunk[0] == 1.0 else 0.5 if chunk.max() == 1.0 else 0.0
-        self.assertEqual(self.analyze(sig, score)[0], [0.0, 0.9, 0.0])
 
 
 class TestFilterHumans(unittest.TestCase):

@@ -152,7 +152,7 @@ class TestBirdNetV3(unittest.TestCase):
         ), patch('scripts.utils.analysis.load_global_model', return_value=types.SimpleNamespace(
             sample_rate=32000, chunk_duration=3
         )), patch('scripts.utils.analysis.get_language', return_value={'Corvus monedula': 'Kauw'}), patch(
-            'scripts.utils.analysis.readAudioData', return_value=([], [])
+            'scripts.utils.analysis.readAudioData', return_value=[]
         ), patch('scripts.utils.analysis.analyzeAudioData', return_value=(
             {'0;3': [('Coloeus monedula', 0.9)]}, ['Corvus monedula']
         )):
@@ -169,7 +169,7 @@ class TestBirdNetV3(unittest.TestCase):
         ), patch('scripts.utils.analysis.load_global_model', return_value=types.SimpleNamespace(
             sample_rate=32000, chunk_duration=3
         )), patch('scripts.utils.analysis.get_language', return_value={'Troglodytes troglodytes': 'Winterkoning'}), patch(
-            'scripts.utils.analysis.readAudioData', return_value=([], [])
+            'scripts.utils.analysis.readAudioData', return_value=[]
         ), patch('scripts.utils.analysis.analyzeAudioData', return_value=(
             {'0;3': [('Nannus troglodytes', 0.9)]}, ['Troglodytes troglodytes']
         )):
